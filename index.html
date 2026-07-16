@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>回程轉乘建議</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#ffffff; --ink:#1c1e21; --sub:#5b616e;
+    --line:#d8dbe0; --ok:#1a7f37; --okbg:#e6f4ea; --warn:#9a6700; --warnbg:#fff5d6;
+    --bad:#b42318; --badbg:#fbeae8; --accent:#1554b4; --past:#a7abb3; --pastbg:#f0f1f3;
+    --edge:#b42318; --edgebg:#fde2df;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    font-family:-apple-system,"Segoe UI","Microsoft JhengHei",system-ui,sans-serif;
+    background:var(--bg); color:var(--ink); font-size:16px; line-height:1.5;
+    padding:12px; -webkit-text-size-adjust:100%;
+  }
+  h1{font-size:19px; margin:0 0 10px;}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:10px;
+    padding:12px; margin-bottom:12px;}
+  .sub{color:var(--sub); font-size:13px;}
+  label{display:block; font-size:14px; font-weight:600; margin:8px 0 3px;}
+  input[type="number"],input[type="time"]{
+    width:100%; font-size:17px; padding:9px 10px; border:1px solid var(--line);
+    border-radius:8px; background:#fff; color:var(--ink);
+  }
+  input:focus{outline:2px solid var(--accent); outline-offset:0;}
+  .row2{display:flex; gap:10px;}
+  .row2>div{flex:1; min-width:0;}
+  button{
+    width:100%; font-size:16px; font-weight:700; padding:11px; margin-top:12px;
+    border:0; border-radius:8px; background:var(--accent); color:#fff;
+  }
+  button:active{filter:brightness(.9);}
+  .banner{font-size:15px; font-weight:600; padding:10px 12px; border-radius:8px; margin:0 0 10px;}
+  .banner .big{font-size:17px;}
+  .banner.plain{background:#eef1f6; color:var(--ink);}
+  .banner.edge{background:var(--edgebg); color:var(--edge); border:1px solid var(--edge);}
+  .banner.stop{background:var(--badbg); color:var(--bad); border:1px solid var(--bad);}
+  .conc{background:#eef4ff; border:1px solid #cfe0ff; border-radius:8px; padding:10px 12px; margin-bottom:12px;}
+  .conc div{font-size:14px; margin:3px 0;}
+  .conc b{color:var(--accent);}
+  h2{font-size:15px; margin:2px 0 8px;}
+  .scroll{overflow-x:auto; -webkit-overflow-scrolling:touch;}
+  table{border-collapse:collapse; width:100%; font-size:13px;}
+  th,td{border:1px solid var(--line); padding:6px 7px; text-align:center; white-space:nowrap;}
+  thead th{background:#eef1f6; font-weight:700;}
+  th.col0,td.col0{position:sticky; left:0; background:#eef1f6; font-weight:700; z-index:1; text-align:center;}
+  td.col0{background:#f7f8fa;}
+  td.taxi{font-weight:700;}
+  tr.taxirow td.col0{background:#fff3e0;}
+  .cell-ok{background:var(--okbg); color:var(--ok);}
+  .cell-warn{background:var(--warnbg); color:var(--warn);}
+  .cell-bad{background:var(--badbg); color:var(--bad);}
+  .cell-na{color:var(--past);}
+  tr.past td,tr.past th{color:var(--past); background:var(--pastbg)!important;}
+  tr.past td.col0{background:var(--pastbg)!important;}
+  .rev td{text-align:left; font-size:13px; white-space:normal;}
+  .rev td.col0{text-align:center; white-space:nowrap;}
+  .rev .note{color:var(--sub); font-size:11.5px; display:block; margin-top:2px;}
+  .legend{font-size:12px; color:var(--sub); margin-top:6px;}
+  footer{font-size:11.5px; color:var(--sub); text-align:center; margin-top:6px;}
+</style>
+</head>
+<body>
+<h1>回程轉乘建議 <span class="sub">168 ／ 計程車 → 9009</span></h1>
+
+<div class="card">
+  <div class="row2">
+    <div>
+      <label for="baseTime">基準時間（now）</label>
+      <input type="time" id="baseTime">
+    </div>
+    <div>
+      <label for="in1">168 下一班（分後）＊必填</label>
+      <input type="number" id="in1" min="0" step="1" inputmode="numeric" placeholder="如 10">
+    </div>
+  </div>
+  <div class="row2">
+    <div>
+      <label for="in2">168 下下班（分後，選填）</label>
+      <input type="number" id="in2" min="0" step="1" inputmode="numeric" placeholder="選填">
+    </div>
+    <div>
+      <label for="in3">168 車程覆寫（分，選填）</label>
+      <input type="number" id="in3" min="1" step="1" inputmode="numeric" placeholder="選填">
+    </div>
+  </div>
+  <button id="recalc">重新計算（重讀裝置時間）</button>
+</div>
+
+<div id="out"></div>
+
+<footer>離線可用｜無網路請求｜資料分級 public</footer>
+
+<script>
+"use strict";
+
+/* ===================== CONFIG（檔頭具名常數） ===================== */
+var SCHEDULE_9009   = ["16:19","16:37","16:52","17:27","18:02","18:27","18:57"]; // 固定班次
+var WALK_TO_STOP    = 8;                 // 目的地 → 城市大亨（分）
+var RIDE_SCENARIOS  = [10,12,14,16,20];  // 168 車程情境（分）
+var CROSS_ROAD      = 1;                 // 國際路下車 → 9009 站牌（分）
+var TAXI_CALL       = 10;                // 叫車等待（分）
+var TAXI_RIDE       = 10;                // 計程車車程（分，門口接，不含步行）
+var BUFFER          = 5;                 // 安全緩衝（分）
+var BUS_CATCH_MARGIN= 2;                 // 趕 168 邊緣警告門檻（分）
+var WORST_RIDE      = 20;                // 168 最壞車程（結論／反查用）
+
+/* ===================== 工具函式 ===================== */
+function parseHM(s){ var p=s.split(":"); return (+p[0])*60 + (+p[1]); }
+function fmt(min){
+  min = Math.round(min);
+  var m = ((min % 1440) + 1440) % 1440;
+  var h = Math.floor(m/60), mm = m%60;
+  return (h<10?"0":"")+h + ":" + (mm<10?"0":"")+mm;
+}
+// 裝置時間，秒數>0 無條件進位到下一整分（保守）
+function deviceNowMin(){
+  var d = new Date();
+  var min = d.getHours()*60 + d.getMinutes();
+  if (d.getSeconds() > 0 || d.getMilliseconds() > 0) min += 1;
+  return min;
+}
+function markOf(slack){
+  if (slack >= BUFFER) return "ok";
+  if (slack >= 0)      return "warn";
+  return "bad";
+}
+function markGlyph(k){ return k==="ok"?"✅":(k==="warn"?"⚠️":"❌"); }
+function intOrNull(v){
+  if (v===null || v===undefined) return null;
+  var s = String(v).trim();
+  if (s==="") return null;
+  if (!/^\d+$/.test(s)) return null;
+  return parseInt(s,10);
+}
+
+/* ===================== 主計算 ===================== */
+function compute(){
+  var nowMin = parseHM(document.getElementById("baseTime").value || fmt(deviceNowMin()));
+  var in1 = intOrNull(document.getElementById("in1").value);
+  var in2 = intOrNull(document.getElementById("in2").value);
+  var in3 = intOrNull(document.getElementById("in3").value);
+
+  var myArrival = nowMin + WALK_TO_STOP;               // 抵達城市大亨
+
+  // --- 選定 168 ---
+  var busSel = null;        // 168 到站時刻（絕對）
+  var busWhich = null;      // "第一班" / "第二班"
+  var busUnavailable = true;
+  if (in1 !== null){
+    var opt1 = nowMin + in1;
+    var opt2 = (in2 !== null) ? nowMin + in2 : null;
+    if (opt1 >= myArrival){ busSel = opt1; busWhich="下一班（①）"; busUnavailable=false; }
+    else if (opt2 !== null && opt2 >= myArrival){ busSel = opt2; busWhich="下下班（②）"; busUnavailable=false; }
+  }
+  var edge = (!busUnavailable) && ((busSel - myArrival) < BUS_CATCH_MARGIN);
+
+  // --- 欄位（車程情境 + 覆寫欄） ---
+  var cols = RIDE_SCENARIOS.slice();
+  var hasOverride = (in3 !== null && in3 > 0);
+  // 覆寫欄永遠是最後一欄；未填則顯示空
+  var overrideVal = hasOverride ? in3 : null;
+
+  // 計程車抵達國際路
+  var taxiIntl = nowMin + TAXI_CALL + TAXI_RIDE;
+
+  // --- 9009 班次資料 ---
+  var buses = SCHEDULE_9009.map(function(s){
+    var dep = parseHM(s);
+    return { label:s, dep:dep, past: dep < nowMin };
+  });
+  var allPast = buses.every(function(b){ return b.past; });
+
+  // 每格：給定「抵達國際路時刻 intl」與班次 dep，回傳 {mark, intl}
+  function cellFor(dep, intl){
+    var arr9009 = intl + CROSS_ROAD;
+    var slack = dep - arr9009;
+    return { mark: markOf(slack), intl: intl, slack: slack };
+  }
+
+  // --- 結論 ---
+  // 168 最壞情境(20)能穩上(✅)的最早班次
+  var conc168 = null;
+  if (!busUnavailable){
+    var worstIntl = busSel + WORST_RIDE;
+    for (var i=0;i<buses.length;i++){
+      if (buses[i].past) continue;
+      if ((buses[i].dep - (worstIntl + CROSS_ROAD)) >= BUFFER){ conc168 = buses[i].label; break; }
+    }
+  }
+  // 計程車現在叫能穩上的最早班次
+  var concTaxi = null;
+  for (var j=0;j<buses.length;j++){
+    if (buses[j].past) continue;
+    if ((buses[j].dep - (taxiIntl + CROSS_ROAD)) >= BUFFER){ concTaxi = buses[j].label; break; }
+  }
+
+  return {
+    nowMin:nowMin, myArrival:myArrival, in1:in1,
+    busSel:busSel, busWhich:busWhich, busUnavailable:busUnavailable, edge:edge,
+    cols:cols, overrideVal:overrideVal, hasOverride:hasOverride,
+    taxiIntl:taxiIntl, buses:buses, allPast:allPast,
+    conc168:conc168, concTaxi:concTaxi, cellFor:cellFor
+  };
+}
+
+/* ===================== 渲染 ===================== */
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+
+function render(){
+  var d = compute();
+  var out = document.getElementById("out");
+  var html = "";
+
+  // 基準時間橫幅
+  html += '<div class="card">';
+  html += '<div class="sub">基準時間 now＝<b>'+fmt(d.nowMin)+'</b>（保守進位後）</div>';
+
+  // 168 到站 / 抵達城市大亨 一行（含邊緣警告位）
+  if (d.in1 === null){
+    html += '<div class="banner plain">請先輸入「168 下一班（分後）」。以下先呈現計程車方案。</div>';
+  } else if (d.busUnavailable){
+    html += '<div class="banner stop"><span class="big">168 方案不可用</span><br>'
+         +  '你抵達城市大亨＝'+fmt(d.myArrival)+'，但輸入的 168 班次到站時已來不及趕上。僅呈現計程車方案。</div>';
+  } else {
+    html += '<div class="banner '+(d.edge?"edge":"plain")+'">';
+    html += '168 到站 <b>'+fmt(d.busSel)+'</b>（'+esc(d.busWhich)+'）'
+         +  ' ／ 我抵達城市大亨 <b>'+fmt(d.myArrival)+'</b>';
+    if (d.edge) html += '<br><span class="big">⚠️ 趕 168 邊緣</span>（僅剩 '+(d.busSel-d.myArrival)+' 分，門檻 '+BUS_CATCH_MARGIN+' 分）';
+    html += '</div>';
+  }
+  html += '</div>';
+
+  // 結論二行
+  html += '<div class="conc">';
+  html += '<div>🚌 <b>168</b>：最壞情境（'+WORST_RIDE+' 分車程）能穩上（✅）的最早 9009 ＝ '
+       +  (d.conc168 ? '<b>'+d.conc168+'</b>' : '<b>無</b>'+(d.busUnavailable?'（168 不可用）':'（今日已無可穩上班次）'))+'</div>';
+  html += '<div>🚕 <b>計程車</b>（現在叫）：能穩上（✅）的最早 9009 ＝ '
+       +  (d.concTaxi ? '<b>'+d.concTaxi+'</b>' : '<b>無</b>（今日已無可穩上班次）')+'</div>';
+  html += '</div>';
+
+  // 今日已無班次
+  if (d.allPast){
+    html += '<div class="banner stop"><span class="big">今日 9009 已無班次</span></div>';
+  }
+
+  // 主表格：列＝9009 班次，欄＝車程情境（+覆寫）
+  html += '<div class="card"><h2>各 9009 班次 × 168 車程情境</h2>';
+  html += '<div class="scroll"><table><thead><tr>';
+  html += '<th class="col0">9009 發車</th>';
+  for (var c=0;c<d.cols.length;c++) html += '<th>'+d.cols[c]+' 分</th>';
+  html += '<th>覆寫'+(d.hasOverride?('（'+d.overrideVal+'）'):'')+'</th>';
+  html += '</tr></thead><tbody>';
+
+  // 168 各班列（若不可用則整段跳過，只留提示）
+  if (d.busUnavailable){
+    html += '<tr><td class="col0">168</td><td colspan="'+(d.cols.length+1)+'" class="cell-na">168 方案不可用</td></tr>';
+  } else {
+    for (var b=0;b<d.buses.length;b++){
+      var bus = d.buses[b];
+      html += '<tr'+(bus.past?' class="past"':'')+'>';
+      html += '<th class="col0">'+bus.label+'</th>';
+      for (var ci=0;ci<d.cols.length;ci++){
+        var cell = d.cellFor(bus.dep, d.busSel + d.cols[ci]);
+        html += '<td class="cell-'+cell.mark+'">'+markGlyph(cell.mark)+' '+fmt(cell.intl)+'</td>';
+      }
+      if (d.hasOverride){
+        var ov = d.cellFor(bus.dep, d.busSel + d.overrideVal);
+        html += '<td class="cell-'+ov.mark+'">'+markGlyph(ov.mark)+' '+fmt(ov.intl)+'</td>';
+      } else {
+        html += '<td class="cell-na">—</td>';
+      }
+      html += '</tr>';
+    }
+  }
+
+  // 計程車列（獨立呈現，每個 9009 班次一列，欄不隨車程變 → 用單列跨欄呈現各班次結果）
+  html += '</tbody></table></div>';
+
+  // 計程車獨立表（列＝9009 班次，單一「現在叫車」欄）
+  html += '<h2 style="margin-top:12px;">計程車方案（現在叫車，抵達國際路 '+fmt(d.taxiIntl)+'）</h2>';
+  html += '<div class="scroll"><table><thead><tr><th class="col0">9009 發車</th><th>現在叫車</th></tr></thead><tbody>';
+  for (var t=0;t<d.buses.length;t++){
+    var tb = d.buses[t];
+    var tc = d.cellFor(tb.dep, d.taxiIntl);
+    html += '<tr class="taxirow'+(tb.past?' past':'')+'">';
+    html += '<td class="col0">'+tb.label+'</td>';
+    html += '<td class="taxi cell-'+tc.mark+'">'+markGlyph(tc.mark)+' '+fmt(tc.intl)+'</td>';
+    html += '</tr>';
+  }
+  html += '</tbody></table></div>';
+  html += '<div class="legend">格內＝標記＋抵達國際路時刻（未扣緩衝之原始值）。✅ 餘裕≥'+BUFFER+' 分｜⚠️ 0～'+(BUFFER-1)+' 分｜❌ 趕不上。灰色＝已過班次。</div>';
+  html += '</div>';
+
+  // 反查（每班 9009 一列，兩欄）
+  html += '<div class="card"><h2>反查：每班 9009 的最晚出發／叫車時刻</h2>';
+  html += '<div class="scroll"><table class="rev"><thead><tr>'
+       +  '<th class="col0">9009 發車</th><th>168（需搭上於此時刻前抵達城市大亨）</th><th>計程車</th>'
+       +  '</tr></thead><tbody>';
+  for (var r=0;r<d.buses.length;r++){
+    var rb = d.buses[r];
+    var need168 = rb.dep - BUFFER - CROSS_ROAD - WORST_RIDE;      // 168 於此時刻前抵城市大亨
+    var doorLimit = need168 - WALK_TO_STOP;                        // 出門下限
+    var taxiLatest = rb.dep - BUFFER - CROSS_ROAD - TAXI_RIDE - TAXI_CALL; // 最晚叫車
+    html += '<tr'+(rb.past?' class="past"':'')+'>';
+    html += '<td class="col0">'+rb.label+'</td>';
+    html += '<td>需搭上於 <b>'+fmt(need168)+'</b> 前抵達城市大亨之 168'
+         +  '<span class="note">出門下限＝'+fmt(doorLimit)+'（必要條件，實際仍受 168 班次約束）</span></td>';
+    html += '<td>最晚 <b>'+fmt(taxiLatest)+'</b> 叫車</td>';
+    html += '</tr>';
+  }
+  html += '</tbody></table></div>';
+  html += '<div class="legend">168 欄＝發車−'+BUFFER+'−'+CROSS_ROAD+'−'+WORST_RIDE+'（最壞車程）｜計程車欄＝發車−'+BUFFER+'−'+CROSS_ROAD+'−'+TAXI_RIDE+'−'+TAXI_CALL+'</div>';
+  html += '</div>';
+
+  out.innerHTML = html;
+}
+
+/* ===================== 事件 ===================== */
+function resetToDevice(){
+  document.getElementById("baseTime").value = fmt(deviceNowMin());
+  render();
+}
+document.getElementById("recalc").addEventListener("click", resetToDevice);
+["baseTime","in1","in2","in3"].forEach(function(id){
+  var el = document.getElementById(id);
+  el.addEventListener("input", render);
+  el.addEventListener("change", render);
+});
+
+// 初始化：基準時間＝裝置時間（進位後）
+resetToDevice();
+</script>
+</body>
+</html>
