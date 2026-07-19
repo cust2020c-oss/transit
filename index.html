@@ -66,7 +66,7 @@
 </style>
 </head>
 <body>
-<h1>回程轉乘建議 <span class="sub">168 ／ 計程車 → 9009</span></h1>
+<h1>回程轉乘建議 <span class="sub">168 ／ 727A ／ 計程車 → 9009</span></h1>
 
 <div class="card">
   <div class="row2">
@@ -109,6 +109,9 @@ var TAXI_RIDE       = 10;                // 計程車車程（分，門口接，
 var BUFFER          = 5;                 // 安全緩衝（分）
 var BUS_CATCH_MARGIN= 2;                 // 趕 168 邊緣警告門檻（分）
 var WORST_RIDE      = 20;                // 168 最壞車程（結論／反查用）
+var SCHEDULE_727A   = ["17:34","18:09"]; // 727A 城市大亨發車時刻（固定班次）
+var RIDE_727A       = 16;                // 727A 城市大亨→國際路（分，假設值，可調）
+var SHOW_727A_LEAD  = 30;                // 發車前幾分鐘起顯示 727A 選項
 
 /* ===================== 工具函式 ===================== */
 function parseHM(s){ var p=s.split(":"); return (+p[0])*60 + (+p[1]); }
@@ -200,12 +203,38 @@ function compute(){
     if ((buses[j].dep - (taxiIntl + CROSS_ROAD)) >= BUFFER){ concTaxi = buses[j].label; break; }
   }
 
+  // --- 727A（固定班次，發車前 SHOW_727A_LEAD 分內才顯示） ---
+  var sched727 = [];
+  for (var s7=0; s7<SCHEDULE_727A.length; s7++){
+    var dep7 = parseHM(SCHEDULE_727A[s7]);
+    var inWindow = (nowMin >= dep7 - SHOW_727A_LEAD) && (nowMin <= dep7); // 發車前 30 分起，發車即收
+    if (!inWindow) continue;
+    sched727.push({
+      label: SCHEDULE_727A[s7],
+      dep: dep7,
+      catchable: (myArrival <= dep7),   // 走到城市大亨仍趕得上發車
+      intl: dep7 + RIDE_727A,            // 抵達國際路（固定車程）
+      myArrival: myArrival
+    });
+  }
+  // 727A 結論：取最早可趕上的班，其能穩上（✅）的最早 9009
+  var conc727 = null;
+  for (var a7=0; a7<sched727.length; a7++){
+    if (!sched727[a7].catchable) continue;
+    for (var b7=0; b7<buses.length; b7++){
+      if (buses[b7].past) continue;
+      if ((buses[b7].dep - (sched727[a7].intl + CROSS_ROAD)) >= BUFFER){ conc727 = buses[b7].label; break; }
+    }
+    if (conc727) break;
+  }
+
   return {
     nowMin:nowMin, myArrival:myArrival, in1:in1,
     busSel:busSel, busWhich:busWhich, busUnavailable:busUnavailable, edge:edge,
     cols:cols, overrideVal:overrideVal, hasOverride:hasOverride,
     taxiIntl:taxiIntl, buses:buses, allPast:allPast,
-    conc168:conc168, concTaxi:concTaxi, cellFor:cellFor
+    conc168:conc168, concTaxi:concTaxi, cellFor:cellFor,
+    sched727:sched727, conc727:conc727
   };
 }
 
@@ -240,6 +269,10 @@ function render(){
   html += '<div class="conc">';
   html += '<div>🚌 <b>168</b>：最壞情境（'+WORST_RIDE+' 分車程）能穩上（✅）的最早 9009 ＝ '
        +  (d.conc168 ? '<b>'+d.conc168+'</b>' : '<b>無</b>'+(d.busUnavailable?'（168 不可用）':'（今日已無可穩上班次）'))+'</div>';
+  if (d.sched727.length){
+    html += '<div>🚐 <b>727A</b>（接近發車）：能穩上（✅）的最早 9009 ＝ '
+         +  (d.conc727 ? '<b>'+d.conc727+'</b>' : '<b>無</b>（來不及趕上或今日已無可穩上班次）')+'</div>';
+  }
   html += '<div>🚕 <b>計程車</b>（現在叫）：能穩上（✅）的最早 9009 ＝ '
        +  (d.concTaxi ? '<b>'+d.concTaxi+'</b>' : '<b>無</b>（今日已無可穩上班次）')+'</div>';
   html += '</div>';
@@ -296,6 +329,36 @@ function render(){
   html += '</tbody></table></div>';
   html += '<div class="legend">格內＝標記＋抵達國際路時刻（未扣緩衝之原始值）。✅ 餘裕≥'+BUFFER+' 分｜⚠️ 0～'+(BUFFER-1)+' 分｜❌ 趕不上。灰色＝已過班次。</div>';
   html += '</div>';
+
+  // 727A 方案（僅在發車前 SHOW_727A_LEAD 分內顯示）
+  if (d.sched727.length){
+    html += '<div class="card"><h2>727A → 國際路（接近發車才顯示）</h2>';
+    for (var q=0;q<d.sched727.length;q++){
+      var s7 = d.sched727[q];
+      html += '<div class="banner '+(s7.catchable?"plain":"stop")+'">';
+      html += '727A 發車 <b>'+s7.label+'</b> ／ 我抵達城市大亨 <b>'+fmt(s7.myArrival)+'</b>';
+      if (s7.catchable){
+        html += '<br>✅ 趕得上發車，抵達國際路 <b>'+fmt(s7.intl)+'</b>';
+      } else {
+        html += '<br><span class="big">❌ 來不及趕上這班</span>（抵城市大亨已晚於發車 '+s7.label+'）';
+      }
+      html += '</div>';
+      if (s7.catchable){
+        html += '<div class="scroll"><table><thead><tr><th class="col0">9009 發車</th><th>搭 727A（'+s7.label+'）</th></tr></thead><tbody>';
+        for (var w=0;w<d.buses.length;w++){
+          var wb = d.buses[w];
+          var wc = d.cellFor(wb.dep, s7.intl);
+          html += '<tr'+(wb.past?' class="past"':'')+'>';
+          html += '<td class="col0">'+wb.label+'</td>';
+          html += '<td class="cell-'+wc.mark+'">'+markGlyph(wc.mark)+' '+fmt(wc.intl)+'</td>';
+          html += '</tr>';
+        }
+        html += '</tbody></table></div>';
+      }
+    }
+    html += '<div class="legend">727A 車程假設 '+RIDE_727A+' 分（城市大亨→國際路）；發車前 '+SHOW_727A_LEAD+' 分起顯示，發車即收。格內＝抵達國際路時刻。✅ 餘裕≥'+BUFFER+'｜⚠️ 0～'+(BUFFER-1)+'｜❌ 趕不上。</div>';
+    html += '</div>';
+  }
 
   // 反查（每班 9009 一列，兩欄）
   html += '<div class="card"><h2>反查：每班 9009 的最晚出發／叫車時刻</h2>';
